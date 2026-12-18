@@ -1,6 +1,6 @@
 # @hardender/openapi-export
 
-Build an OpenAPI 3.2, 3.1 or 3.0 document from plain operation definitions.
+Build an OpenAPI 3.0, 3.1 or 3.2 document from plain operation definitions.
 
 - **Framework-agnostic.** Describe operations as data; use them with Hono, Express, Fastify, Bun or anything else.
 - **Validator-agnostic.** Schemas can be any [Standard JSON Schema](https://standardschema.dev) validator (Zod 4, Valibot, ArkType, ...) or plain JSON Schema objects.

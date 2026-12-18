@@ -145,7 +145,7 @@ type Pet = ResponseBody<operations["pets.get"]>;
 ## Related
 
 - [`@hardender/openapi-import`](https://www.npmjs.com/package/@hardender/openapi-import) generates the `operations` types from an OpenAPI document.
-- [`@hardender/openapi-export`](https://www.npmjs.com/package/@hardender/openapi-export) builds the OpenAPI 3.1 document from operation definitions and Standard JSON Schema.
+- [`@hardender/openapi-export`](https://www.npmjs.com/package/@hardender/openapi-export) builds the OpenAPI document from operation definitions and Standard JSON Schema.
 
 ## License
 
