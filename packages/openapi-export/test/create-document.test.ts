@@ -6,6 +6,7 @@ import {
   OpenApiExportError,
   toJsonSchema,
   type OperationDefinition,
+  type ParameterDefinition,
   type StandardJSONSchemaV1,
 } from "../src/index.ts";
 
@@ -65,7 +66,7 @@ const getPet: OperationDefinition = {
 };
 
 describe("createDocument", () => {
-  it("builds an OpenAPI 3.1 document in a stable key order", () => {
+  it("builds an OpenAPI 3.2.1 document by default in a stable key order", () => {
     const document = createDocument({
       info,
       extensions: { "x-profile": "full" },
@@ -84,7 +85,7 @@ describe("createDocument", () => {
       "paths",
       "components",
     ]);
-    assert.equal(document.openapi, "3.1.0");
+    assert.equal(document.openapi, "3.2.1");
     assert.deepEqual(document.tags, [{ name: "admin" }, { name: "pets" }]);
     const paths = document.paths as Record<
       string,
@@ -333,6 +334,265 @@ describe("toJsonSchema", () => {
     assert.throws(
       () => toJsonSchema(validator, "input"),
       /legacy schema does not implement Standard JSON Schema/,
+    );
+  });
+});
+
+describe("OpenAPI versions", () => {
+  const nullablePet = z
+    .object({ name: z.string(), tag: z.string().nullable() })
+    .meta({ id: "NullablePet" });
+  const operation: OperationDefinition = {
+    operationId: "pets.get",
+    method: "GET",
+    path: "/pets",
+    responses: {
+      200: {
+        description: "Pet",
+        content: { "application/json": { schema: nullablePet } },
+      },
+    },
+  };
+
+  it("writes 3.1 schemas as JSON Schema 2020-12", () => {
+    const document = createDocument({
+      openapi: "3.1.0",
+      info,
+      operations: [operation],
+    });
+    assert.equal(document.openapi, "3.1.0");
+    const schemas = (document.components as { schemas: Record<string, any> })
+      .schemas;
+    assert.deepEqual(schemas.NullablePet.properties.tag, {
+      type: ["string", "null"],
+    });
+  });
+
+  it("writes 3.0 schemas with nullable and hoists definitions", () => {
+    const document = createDocument({
+      openapi: "3.0.4",
+      info,
+      operations: [operation],
+    });
+    assert.equal(document.openapi, "3.0.4");
+    const paths = document.paths as Record<string, any>;
+    assert.deepEqual(
+      paths["/pets"].get.responses[200].content["application/json"].schema,
+      { $ref: "#/components/schemas/NullablePet" },
+    );
+    const schemas = (document.components as { schemas: Record<string, any> })
+      .schemas;
+    assert.deepEqual(schemas.NullablePet.properties.tag, {
+      nullable: true,
+      type: "string",
+    });
+  });
+
+  it("does not mistake a property named definitions for a definitions block", () => {
+    const document = createDocument({
+      openapi: "3.0.4",
+      info,
+      operations: [
+        {
+          ...operation,
+          responses: {
+            200: {
+              description: "Wrapper",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { definitions: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(document.components, undefined);
+  });
+
+  it("supports the OpenAPI 3.2 additions", () => {
+    const document = createDocument({
+      info,
+      self: "https://api.example.com/openapi.json",
+      tags: [
+        { name: "pets", summary: "Pets", kind: "nav" },
+        { name: "cats", parent: "pets" },
+      ],
+      operations: [
+        {
+          operationId: "pets.search",
+          method: "QUERY",
+          path: "/pets",
+          tags: ["pets"],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: z.object({ q: z.string() }) },
+            },
+          },
+          responses: {
+            200: {
+              summary: "Matches",
+              description: "Matching pets as JSON lines",
+              content: {
+                "application/jsonl": {
+                  itemSchema: z.object({ name: z.string() }),
+                },
+              },
+            },
+          },
+        },
+        {
+          operationId: "pets.copy",
+          method: "COPY",
+          path: "/pets/{petId}",
+          parameters: [{ name: "petId", in: "path", schema: z.string() }],
+          responses: { 204: { description: "Copied" } },
+        },
+        {
+          operationId: "pets.filter",
+          method: "GET",
+          path: "/pets/filter",
+          parameters: [
+            {
+              name: "filter",
+              in: "querystring",
+              content: {
+                "application/x-www-form-urlencoded": {
+                  schema: z.object({ name: z.string().optional() }),
+                },
+              },
+            },
+          ],
+          responses: { 200: { description: "Pets" } },
+        },
+      ],
+    });
+    assert.equal(document.openapi, "3.2.1");
+    assert.equal(document.$self, "https://api.example.com/openapi.json");
+    assert.deepEqual(Object.keys(document).slice(0, 3), [
+      "openapi",
+      "$self",
+      "info",
+    ]);
+    const paths = document.paths as Record<string, any>;
+    assert.equal(paths["/pets"].query.operationId, "pets.search");
+    assert.deepEqual(Object.keys(paths["/pets"].query.responses[200]), [
+      "summary",
+      "description",
+      "content",
+    ]);
+    assert.ok(
+      paths["/pets"].query.responses[200].content["application/jsonl"]
+        .itemSchema,
+    );
+    assert.equal(
+      paths["/pets/{petId}"].additionalOperations.COPY.operationId,
+      "pets.copy",
+    );
+    const querystring = paths["/pets/filter"].get.parameters[0];
+    assert.equal(querystring.in, "querystring");
+    assert.equal(querystring.schema, undefined);
+    assert.ok(querystring.content["application/x-www-form-urlencoded"].schema);
+    assert.deepEqual(document.tags, [
+      { name: "pets", summary: "Pets", kind: "nav" },
+      { name: "cats", parent: "pets" },
+    ]);
+  });
+
+  it("rejects 3.2 features in older documents", () => {
+    const query: OperationDefinition = { ...operation, method: "QUERY" };
+    assert.throws(
+      () => createDocument({ openapi: "3.1.0", info, operations: [query] }),
+      /QUERY method requires OpenAPI 3.2/,
+    );
+    assert.throws(
+      () =>
+        createDocument({
+          openapi: "3.1.0",
+          info,
+          operations: [{ ...operation, method: "COPY" }],
+        }),
+      /requires OpenAPI 3.2/,
+    );
+    assert.throws(
+      () =>
+        createDocument({
+          openapi: "3.1.0",
+          info,
+          tags: [{ name: "pets", kind: "nav" }],
+          operations: [operation],
+        }),
+      /Tag kind requires OpenAPI 3.2/,
+    );
+    assert.throws(
+      () =>
+        createDocument({
+          openapi: "3.0.4",
+          info,
+          self: "https://example.com",
+          operations: [operation],
+        }),
+      /\$self requires OpenAPI 3.2/,
+    );
+    assert.throws(
+      () =>
+        createDocument({
+          openapi: "4.0.0" as "3.2.0",
+          info,
+          operations: [operation],
+        }),
+      /Unsupported OpenAPI version 4.0.0/,
+    );
+  });
+
+  it("validates querystring and content parameters", () => {
+    const form = {
+      "application/x-www-form-urlencoded": { schema: z.object({}) },
+    };
+    const build = (parameters: readonly ParameterDefinition[]) =>
+      createDocument({
+        info,
+        operations: [{ ...operation, parameters }],
+      });
+    assert.throws(
+      () =>
+        build([
+          { name: "a", in: "querystring", content: form },
+          { name: "b", in: "query", schema: z.string() },
+        ]),
+      /cannot combine querystring and query/,
+    );
+    assert.throws(
+      () =>
+        build([
+          { name: "a", in: "querystring", content: form },
+          { name: "b", in: "querystring", content: form },
+        ]),
+      /more than one querystring/,
+    );
+    assert.throws(
+      () => build([{ name: "a", in: "querystring", schema: z.string() }]),
+      /must use content/,
+    );
+    assert.throws(
+      () =>
+        build([
+          {
+            name: "a",
+            in: "query",
+            content: { ...form, "application/json": { schema: z.object({}) } },
+          },
+        ]),
+      /exactly one media type/,
+    );
+    assert.throws(
+      () => build([{ name: "a", in: "query" } as never]),
+      /needs either a schema or content/,
     );
   });
 });

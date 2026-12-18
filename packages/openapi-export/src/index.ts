@@ -7,14 +7,29 @@ export type JsonSchema = Record<string, unknown>;
 /** A Standard JSON Schema validator (for example a Zod 4 schema) or a plain JSON Schema object. */
 export type SchemaSource = StandardJSONSchemaV1 | JsonSchema;
 
-export type HttpMethod =
-  "get" | "put" | "post" | "delete" | "options" | "head" | "patch" | "trace";
+/** An OpenAPI 3.0, 3.1 or 3.2 version string, for example `"3.2.1"`. */
+export type OpenApiVersion =
+  `3.0.${number}` | `3.1.${number}` | `3.2.${number}`;
 
-export type ParameterLocation = "path" | "query" | "header" | "cookie";
+export const DEFAULT_OPENAPI_VERSION = "3.2.1";
+
+export type HttpMethod =
+  | "get"
+  | "put"
+  | "post"
+  | "delete"
+  | "options"
+  | "head"
+  | "patch"
+  | "trace"
+  | "query";
+
+export type ParameterLocation =
+  "path" | "query" | "querystring" | "header" | "cookie";
 
 export type Extensions = Readonly<Record<`x-${string}`, unknown>>;
 
-export interface ParameterDefinition {
+interface ParameterBase {
   readonly name: string;
   readonly in: ParameterLocation;
   /** Path parameters are always required. Defaults to `false` for other locations. */
@@ -25,11 +40,25 @@ export interface ParameterDefinition {
   /** Query parameters that accept arrays default to `form` with `explode: true`. */
   readonly style?: string;
   readonly explode?: boolean;
-  readonly schema: SchemaSource;
 }
 
+/**
+ * A parameter described by a `schema`, or by `content` with exactly one media type.
+ * `in: "querystring"` (OpenAPI 3.2) must use `content`.
+ */
+export type ParameterDefinition = ParameterBase &
+  (
+    | { readonly schema: SchemaSource; readonly content?: never }
+    | {
+        readonly content: Readonly<Record<string, MediaTypeDefinition>>;
+        readonly schema?: never;
+      }
+  );
+
 export interface MediaTypeDefinition {
-  readonly schema: SchemaSource;
+  readonly schema?: SchemaSource;
+  /** OpenAPI 3.2: the schema of each item of a sequential media type such as `application/jsonl`. */
+  readonly itemSchema?: SchemaSource;
 }
 
 export interface RequestBodyDefinition {
@@ -45,6 +74,8 @@ export interface HeaderDefinition {
 }
 
 export interface ResponseDefinition {
+  /** OpenAPI 3.2. */
+  readonly summary?: string;
   readonly description: string;
   readonly headers?: Readonly<Record<string, HeaderDefinition>>;
   readonly content?: Readonly<Record<string, MediaTypeDefinition>>;
@@ -52,7 +83,11 @@ export interface ResponseDefinition {
 
 export interface OperationDefinition {
   readonly operationId: string;
-  readonly method: HttpMethod | Uppercase<HttpMethod>;
+  /**
+   * A fixed Path Item method in any case, or (OpenAPI 3.2) any other HTTP method token,
+   * written to `additionalOperations` with the given capitalization.
+   */
+  readonly method: HttpMethod | Uppercase<HttpMethod> | (string & {});
   readonly path: string;
   readonly summary?: string;
   readonly description?: string;
@@ -68,10 +103,21 @@ export interface OperationDefinition {
 
 export interface TagObject {
   readonly name: string;
+  /** OpenAPI 3.2. */
+  readonly summary?: string;
   readonly description?: string;
+  readonly externalDocs?: Readonly<{ url: string; description?: string }>;
+  /** OpenAPI 3.2: the name of the parent tag. */
+  readonly parent?: string;
+  /** OpenAPI 3.2: for example `nav`, `badge` or `audience`. */
+  readonly kind?: string;
 }
 
 export interface DocumentOptions {
+  /** Defaults to `DEFAULT_OPENAPI_VERSION` (`"3.2.1"`). */
+  readonly openapi?: OpenApiVersion;
+  /** OpenAPI 3.2: the document's own URI, written as `$self`. */
+  readonly self?: string;
   readonly info: Readonly<
     { title: string; version: string } & Record<string, unknown>
   >;
@@ -109,7 +155,38 @@ const HTTP_METHODS = new Set<string>([
   "head",
   "patch",
   "trace",
+  "query",
 ]);
+
+const METHOD_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+type Family = "3.0" | "3.1" | "3.2";
+
+type SchemaTarget = "draft-2020-12" | "openapi-3.0";
+
+interface Context {
+  readonly family: Family;
+  readonly target: SchemaTarget;
+  readonly libraryOptions: DocumentOptions["libraryOptions"];
+}
+
+function familyOf(version: string): Family {
+  const match = /^3\.(0|1|2)\.\d+$/.exec(version);
+  if (!match) {
+    throw new OpenApiExportError(
+      `Unsupported OpenAPI version ${version}; use 3.0.x, 3.1.x or 3.2.x`,
+    );
+  }
+  return `3.${match[1]}` as Family;
+}
+
+function requires32(context: Context, feature: string): void {
+  if (context.family !== "3.2") {
+    throw new OpenApiExportError(
+      `${feature} requires OpenAPI 3.2 (the document targets ${context.family})`,
+    );
+  }
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -121,12 +198,14 @@ function isStandardJsonSchema(value: unknown): value is StandardJSONSchemaV1 {
 
 /**
  * Converts a Standard JSON Schema validator or a plain JSON Schema object to a fresh
- * draft 2020-12 JSON Schema. `io` picks the input (request) or output (response) shape.
+ * JSON Schema. `io` picks the input (request) or output (response) shape and `target`
+ * is `draft-2020-12` (OpenAPI 3.1 and 3.2) or `openapi-3.0`. Plain objects are copied as is.
  */
 export function toJsonSchema(
   schema: SchemaSource,
   io: "input" | "output",
   libraryOptions?: Readonly<Record<string, unknown>>,
+  target: SchemaTarget = "draft-2020-12",
 ): JsonSchema {
   let result: JsonSchema;
   if (isStandardJsonSchema(schema)) {
@@ -138,7 +217,7 @@ export function toJsonSchema(
     }
     result = structuredClone(
       converter[io]({
-        target: "draft-2020-12",
+        target,
         ...(libraryOptions ? { libraryOptions: { ...libraryOptions } } : {}),
       }),
     );
@@ -162,54 +241,78 @@ function acceptsArray(schema: JsonSchema): boolean {
   );
 }
 
+const SCHEMA_MAPS = new Set([
+  "properties",
+  "patternProperties",
+  "dependentSchemas",
+  "$defs",
+  "definitions",
+]);
+
+function definitionsKey(target: SchemaTarget): "$defs" | "definitions" {
+  return target === "openapi-3.0" ? "definitions" : "$defs";
+}
+
 function rewriteReferences(
   value: unknown,
+  key: "$defs" | "definitions",
   references: ReadonlyMap<string, string>,
 ): void {
   if (!value || typeof value !== "object") return;
   if (Array.isArray(value)) {
-    for (const item of value) rewriteReferences(item, references);
+    for (const item of value) rewriteReferences(item, key, references);
     return;
   }
   const object = value as Record<string, unknown>;
-  if (typeof object.$ref === "string") {
-    const name = /^#\/\$defs\/([^/]+)$/.exec(object.$ref)?.[1];
-    const replacement = name ? references.get(name) : undefined;
+  const prefix = `#/${key}/`;
+  if (typeof object.$ref === "string" && object.$ref.startsWith(prefix)) {
+    const replacement = references.get(object.$ref.slice(prefix.length));
     if (replacement) object.$ref = `#/components/schemas/${replacement}`;
   }
   for (const child of Object.values(object))
-    rewriteReferences(child, references);
+    rewriteReferences(child, key, references);
 }
 
 function hoistDefinitions(
   value: unknown,
+  key: "$defs" | "definitions",
   schemas: Record<string, JsonSchema>,
   counter: { value: number },
   nameOf: (name: string, index: number, definition: unknown) => string,
+  isMap = false,
 ): void {
   if (!value || typeof value !== "object") return;
   if (Array.isArray(value)) {
-    for (const item of value) hoistDefinitions(item, schemas, counter, nameOf);
+    for (const item of value)
+      hoistDefinitions(item, key, schemas, counter, nameOf);
     return;
   }
   const object = value as Record<string, unknown>;
-  const definitions = object.$defs;
+  const definitions = isMap ? undefined : object[key];
   if (isRecord(definitions)) {
     const references = new Map<string, string>();
     for (const [name, definition] of Object.entries(definitions)) {
       references.set(name, nameOf(name, counter.value++, definition));
     }
-    delete object.$defs;
-    rewriteReferences(object, references);
+    delete object[key];
+    rewriteReferences(object, key, references);
     for (const [name, definition] of Object.entries(definitions)) {
       const hoisted = references.get(name)!;
-      rewriteReferences(definition, references);
-      hoistDefinitions(definition, schemas, counter, nameOf);
+      rewriteReferences(definition, key, references);
+      hoistDefinitions(definition, key, schemas, counter, nameOf);
       schemas[hoisted] = definition as JsonSchema;
     }
   }
-  for (const child of Object.values(object))
-    hoistDefinitions(child, schemas, counter, nameOf);
+  for (const [name, child] of Object.entries(object)) {
+    hoistDefinitions(
+      child,
+      key,
+      schemas,
+      counter,
+      nameOf,
+      !isMap && SCHEMA_MAPS.has(name),
+    );
+  }
 }
 
 function reusableName(): (
@@ -234,15 +337,28 @@ function reusableName(): (
   };
 }
 
+function schemaOf(
+  source: SchemaSource,
+  io: "input" | "output",
+  context: Context,
+): JsonSchema {
+  return toJsonSchema(source, io, context.libraryOptions, context.target);
+}
+
 function parameterDocument(
   parameter: ParameterDefinition,
-  libraryOptions: DocumentOptions["libraryOptions"],
+  context: Context,
 ): JsonSchema {
-  const schema = toJsonSchema(parameter.schema, "input", libraryOptions);
+  if (parameter.in === "querystring") requires32(context, 'in: "querystring"');
+  const schema =
+    parameter.schema === undefined
+      ? undefined
+      : schemaOf(parameter.schema, "input", context);
   const description =
     parameter.description ??
-    (typeof schema.description === "string" ? schema.description : undefined);
+    (typeof schema?.description === "string" ? schema.description : undefined);
   const arrayStyle =
+    schema &&
     parameter.in === "query" &&
     parameter.style === undefined &&
     parameter.explode === undefined &&
@@ -258,27 +374,45 @@ function parameterDocument(
     ...(parameter.style === undefined ? {} : { style: parameter.style }),
     ...(parameter.explode === undefined ? {} : { explode: parameter.explode }),
     ...arrayStyle,
-    schema,
+    ...(schema
+      ? { schema }
+      : { content: contentDocument(parameter.content!, "input", context) }),
   };
 }
 
 function contentDocument(
   content: Readonly<Record<string, MediaTypeDefinition>>,
   io: "input" | "output",
-  libraryOptions: DocumentOptions["libraryOptions"],
+  context: Context,
 ): JsonSchema {
   return Object.fromEntries(
-    Object.entries(content).map(([mediaType, media]) => [
-      mediaType,
-      { schema: toJsonSchema(media.schema, io, libraryOptions) },
-    ]),
+    Object.entries(content).map(([mediaType, media]) => {
+      if (media.schema === undefined && media.itemSchema === undefined) {
+        throw new OpenApiExportError(
+          `Media type ${mediaType} needs a schema or an itemSchema`,
+        );
+      }
+      if (media.itemSchema !== undefined) requires32(context, "itemSchema");
+      return [
+        mediaType,
+        {
+          ...(media.schema === undefined
+            ? {}
+            : { schema: schemaOf(media.schema, io, context) }),
+          ...(media.itemSchema === undefined
+            ? {}
+            : { itemSchema: schemaOf(media.itemSchema, io, context) }),
+        },
+      ];
+    }),
   );
 }
 
 function responseDocument(
   response: ResponseDefinition,
-  libraryOptions: DocumentOptions["libraryOptions"],
+  context: Context,
 ): JsonSchema {
+  if (response.summary !== undefined) requires32(context, "Response summary");
   const headers = response.headers
     ? Object.fromEntries(
         Object.entries(response.headers).map(([name, header]) => [
@@ -288,31 +422,32 @@ function responseDocument(
               ? {}
               : { description: header.description }),
             ...(header.required ? { required: true } : {}),
-            schema: toJsonSchema(header.schema, "output", libraryOptions),
+            schema: schemaOf(header.schema, "output", context),
           },
         ]),
       )
     : undefined;
   return {
+    ...(response.summary === undefined ? {} : { summary: response.summary }),
     description: response.description,
     ...(headers ? { headers } : {}),
     ...(response.content
-      ? { content: contentDocument(response.content, "output", libraryOptions) }
+      ? { content: contentDocument(response.content, "output", context) }
       : {}),
   };
 }
 
 function operationDocument(
   operation: OperationDefinition,
-  libraryOptions: DocumentOptions["libraryOptions"],
+  context: Context,
 ): JsonSchema {
   const parameters = (operation.parameters ?? []).map((parameter) =>
-    parameterDocument(parameter, libraryOptions),
+    parameterDocument(parameter, context),
   );
   const responses = Object.fromEntries(
     Object.entries(operation.responses).map(([status, response]) => [
       status,
-      responseDocument(response, libraryOptions),
+      responseDocument(response, context),
     ]),
   );
   const body = operation.requestBody;
@@ -335,7 +470,7 @@ function operationDocument(
               ? {}
               : { description: body.description }),
             ...(body.required === undefined ? {} : { required: body.required }),
-            content: contentDocument(body.content, "input", libraryOptions),
+            content: contentDocument(body.content, "input", context),
           },
         }
       : {}),
@@ -344,14 +479,64 @@ function operationDocument(
   };
 }
 
-function validateOperations(operations: readonly OperationDefinition[]): void {
+/** The Path Item field for a method, or `undefined` for an `additionalOperations` method. */
+function fixedMethod(method: string): string | undefined {
+  const lower = method.toLowerCase();
+  return HTTP_METHODS.has(lower) ? lower : undefined;
+}
+
+function validateParameters(operation: OperationDefinition): void {
+  const parameters = operation.parameters ?? [];
+  for (const parameter of parameters) {
+    const hasSchema = parameter.schema !== undefined;
+    const hasContent = parameter.content !== undefined;
+    if (hasSchema === hasContent) {
+      throw new OpenApiExportError(
+        `${operation.operationId} parameter ${parameter.name} needs either a schema or content`,
+      );
+    }
+    if (hasContent && Object.keys(parameter.content!).length !== 1) {
+      throw new OpenApiExportError(
+        `${operation.operationId} parameter ${parameter.name} content must have exactly one media type`,
+      );
+    }
+    if (parameter.in === "querystring" && !hasContent) {
+      throw new OpenApiExportError(
+        `${operation.operationId} querystring parameter ${parameter.name} must use content`,
+      );
+    }
+  }
+  const querystrings = parameters.filter((p) => p.in === "querystring").length;
+  if (querystrings > 1) {
+    throw new OpenApiExportError(
+      `${operation.operationId} has more than one querystring parameter`,
+    );
+  }
+  if (querystrings === 1 && parameters.some((p) => p.in === "query")) {
+    throw new OpenApiExportError(
+      `${operation.operationId} cannot combine querystring and query parameters`,
+    );
+  }
+}
+
+function validateOperations(
+  operations: readonly OperationDefinition[],
+  context: Context,
+): void {
   const ids = new Set<string>();
   const keys = new Set<string>();
   for (const operation of operations) {
-    const method = operation.method.toLowerCase();
-    if (!HTTP_METHODS.has(method)) {
-      throw new OpenApiExportError(
-        `${operation.operationId} uses an unknown method ${operation.method}`,
+    const fixed = fixedMethod(operation.method);
+    if (fixed === "query") requires32(context, "The QUERY method");
+    if (!fixed) {
+      if (!METHOD_TOKEN.test(operation.method)) {
+        throw new OpenApiExportError(
+          `${operation.operationId} uses an invalid method ${operation.method}`,
+        );
+      }
+      requires32(
+        context,
+        `The ${operation.method} method (additionalOperations)`,
       );
     }
     if (!operation.path.startsWith("/")) {
@@ -364,11 +549,12 @@ function validateOperations(operations: readonly OperationDefinition[]): void {
         `Duplicate operationId ${operation.operationId}`,
       );
     }
-    const key = `${method} ${operation.path}`;
+    const key = `${fixed ?? operation.method} ${operation.path}`;
     if (keys.has(key))
       throw new OpenApiExportError(`Duplicate operation ${key.toUpperCase()}`);
     ids.add(operation.operationId);
     keys.add(key);
+    validateParameters(operation);
     const pathNames = [...operation.path.matchAll(/\{([^}]+)\}/g)]
       .map((match) => match[1])
       .sort();
@@ -384,23 +570,46 @@ function validateOperations(operations: readonly OperationDefinition[]): void {
   }
 }
 
+function tagDocument(tag: TagObject, context: Context): JsonSchema {
+  for (const field of ["summary", "parent", "kind"] as const) {
+    if (tag[field] !== undefined) requires32(context, `Tag ${field}`);
+  }
+  return structuredClone({ ...tag });
+}
+
 /**
- * Builds an OpenAPI 3.1 document. Operation paths keep the order in which operations
- * are given, and nested `$defs` from every schema are hoisted into `components.schemas`.
+ * Builds an OpenAPI 3.0, 3.1 or 3.2 document (3.2.1 by default). Operation paths keep the
+ * order in which operations are given, and nested schema definitions are hoisted into
+ * `components.schemas`.
  */
 export function createDocument(options: DocumentOptions): JsonSchema {
-  validateOperations(options.operations);
+  const version = options.openapi ?? DEFAULT_OPENAPI_VERSION;
+  const family = familyOf(version);
+  const context: Context = {
+    family,
+    target: family === "3.0" ? "openapi-3.0" : "draft-2020-12",
+    libraryOptions: options.libraryOptions,
+  };
+  if (options.self !== undefined) requires32(context, "$self");
+  validateOperations(options.operations, context);
   const paths: Record<string, JsonSchema> = {};
   for (const operation of options.operations) {
     const item = paths[operation.path] ?? {};
-    item[operation.method.toLowerCase()] = operationDocument(
-      operation,
-      options.libraryOptions,
-    );
+    const document = operationDocument(operation, context);
+    const fixed = fixedMethod(operation.method);
+    if (fixed) {
+      item[fixed] = document;
+    } else {
+      const additional = isRecord(item.additionalOperations)
+        ? item.additionalOperations
+        : {};
+      additional[operation.method] = document;
+      item.additionalOperations = additional;
+    }
     paths[operation.path] = item;
   }
   const tags =
-    options.tags?.map((tag) => ({ ...tag })) ??
+    options.tags?.map((tag) => tagDocument(tag, context)) ??
     [
       ...new Set(
         options.operations.flatMap((operation) => operation.tags ?? []),
@@ -412,7 +621,8 @@ export function createDocument(options: DocumentOptions): JsonSchema {
     ? structuredClone({ ...options.components })
     : undefined;
   const document: JsonSchema = {
-    openapi: "3.1.0",
+    openapi: version,
+    ...(options.self === undefined ? {} : { $self: options.self }),
     info: structuredClone({ ...options.info }),
     ...structuredClone(options.extensions ?? {}),
     ...(options.servers
@@ -427,7 +637,13 @@ export function createDocument(options: DocumentOptions): JsonSchema {
   const nameOf = custom
     ? (name: string, index: number) => custom(name, index)
     : reusableName();
-  hoistDefinitions(document.paths, hoisted, { value: 0 }, nameOf);
+  hoistDefinitions(
+    document.paths,
+    definitionsKey(context.target),
+    hoisted,
+    { value: 0 },
+    nameOf,
+  );
   if (Object.keys(hoisted).length > 0) {
     const target = (components ?? {}) as Record<string, unknown>;
     const existing = isRecord(target.schemas) ? target.schemas : {};
