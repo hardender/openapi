@@ -1,0 +1,141 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Composition", "version": "1.0.0" },
+  "paths": {
+    "/pets/{petId}": {
+      "parameters": [
+        { "name": "petId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } },
+        { "name": "trace", "in": "header", "description": "Trace id\nsecond line", "schema": { "type": "string" } }
+      ],
+      "get": {
+        "operationId": "pets.get",
+        "summary": "Get a pet",
+        "description": "Returns a single pet.",
+        "deprecated": true,
+        "parameters": [
+          { "name": "include", "in": "query", "schema": { "type": "array", "items": { "type": "string", "enum": ["owner", "tags"] } }, "style": "form", "explode": true },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 20 } },
+          { "name": "trace", "in": "header", "required": true, "schema": { "type": "string", "minLength": 3 } },
+          { "$ref": "#/components/parameters/Locale" },
+          { "name": "session", "in": "cookie", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pet",
+            "headers": {
+              "X-Rate-Limit": { "description": "Remaining calls", "required": true, "schema": { "type": "integer" } },
+              "X-Expires": { "$ref": "#/components/headers/Expires" },
+              "X-Blob": { "content": { "text/plain": { "schema": { "type": "string" } } } }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PetWithOwner" } },
+              "text/plain": { "schema": { "type": "string" } }
+            }
+          },
+          "204": { "description": "No content" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "default": { "description": "Anything else", "content": { "application/json": {} } }
+        }
+      },
+      "put": {
+        "summary": "Replace a pet",
+        "requestBody": {
+          "description": "New pet values",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string", "title": "Name", "examples": ["Rex", { "nested": true }] },
+                  "nickname": { "type": "string", "default": "Buddy" },
+                  "kind": { "allOf": [{ "$ref": "#/components/schemas/Kind" }], "description": "Kind of pet" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "204": { "description": "Replaced" } }
+      },
+      "delete": { "operationId": "pets.delete", "requestBody": { "$ref": "#/components/requestBodies/Reason" }, "responses": {} },
+      "patch": { "operationId": "pets.patch", "requestBody": { "content": {} }, "responses": { "200": { "description": "ok" } } }
+    },
+    "/legacy": { "$ref": "#/components/pathItems/Legacy" }
+  },
+  "webhooks": {
+    "petCreated": {
+      "post": {
+        "operationId": "hooks.petCreated",
+        "requestBody": { "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Pet" } } } },
+        "responses": { "200": { "description": "Received" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Kind": { "type": "string", "enum": ["dog", "cat", null], "description": "Pet kind */ escaped" },
+      "Pet": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {
+          "id": { "type": "string", "readOnly": true, "format": "uuid" },
+          "name": { "type": "string" },
+          "age": { "type": ["integer", "null"], "minimum": 0 },
+          "score": { "type": "number", "default": 1.5 },
+          "tags": { "type": "array", "items": { "type": "string" }, "maxItems": 5 },
+          "grid": { "type": "array", "items": { "type": "array", "items": { "type": "integer" } } },
+          "point": { "type": "array", "prefixItems": [{ "type": "number" }, { "type": "number" }] },
+          "metadata": { "type": "object", "additionalProperties": { "type": "string" } },
+          "extras": { "type": "object", "additionalProperties": true },
+          "labels": { "type": "object", "properties": { "primary": { "type": "string" } }, "patternProperties": { "^x-": { "type": "integer" } } },
+          "status": { "const": "active" },
+          "flags": { "const": { "a": 1, "b": [true, null] } },
+          "empty": { "type": "object" },
+          "anything": {},
+          "never": false,
+          "always": true,
+          "choice": { "oneOf": [{ "type": "string" }, { "type": "integer" }] },
+          "mixed": { "oneOf": [{ "$ref": "#/components/schemas/Kind" }, { "type": "object", "properties": { "custom": { "type": "string" } } }] },
+          "either": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+          "combined": { "type": "object", "properties": { "a": { "type": "string" } }, "anyOf": [{ "required": ["a"] }, { "type": "object", "properties": { "b": { "type": "integer" } } }] },
+          "typed": { "type": ["string", "integer", "null"], "oneOf": [{ "type": "string", "format": "date" }] },
+          "ünicode key": { "type": "string" },
+          "200": { "type": "string" },
+          "01": { "type": "string" },
+          "x-1": { "type": "string", "deprecated": true, "summary": "Summary line" }
+        }
+      },
+      "Owner": { "type": "object", "properties": { "id": { "type": "string" }, "email": { "type": "string" } } },
+      "PetWithOwner": {
+        "allOf": [
+          { "$ref": "#/components/schemas/Pet" },
+          { "$ref": "#/components/schemas/Owner" },
+          { "type": "object", "properties": { "owner": { "$ref": "#/components/schemas/Owner" } } }
+        ],
+        "required": ["email", "owner"]
+      },
+      "Defs": {
+        "type": "object",
+        "properties": { "node": { "$ref": "#/components/schemas/Defs/$defs/Node" } },
+        "$defs": { "Node": { "type": "object", "properties": { "value": { "type": "string" } } } }
+      }
+    },
+    "responses": {
+      "NotFound": { "description": "Not found", "content": { "application/json": { "schema": { "type": "object", "properties": { "message": { "type": "string" } } } } } }
+    },
+    "parameters": {
+      "Locale": { "name": "locale", "in": "query", "description": "Locale", "schema": { "type": "string", "enum": ["en", "tr"] } }
+    },
+    "requestBodies": {
+      "Reason": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "reason": { "type": "string", "default": "none" } } } } } }
+    },
+    "headers": {
+      "Expires": { "description": "Expiry", "schema": { "type": "string", "format": "date-time" } }
+    },
+    "pathItems": {
+      "Legacy": { "get": { "operationId": "legacy.get", "responses": { "200": { "description": "Legacy" } } } }
+    },
+    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } }
+  }
+}

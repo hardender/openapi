@@ -1,0 +1,32 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Nullable", "version": "1.0.0" },
+  "paths": {
+    "/items": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["id"],
+                    "properties": {
+                      "id": { "type": "integer" },
+                      "note": { "type": "string", "nullable": true },
+                      "kind": { "type": "string", "enum": ["a", "b"], "nullable": true },
+                      "child": { "type": "object", "nullable": true, "properties": { "x": { "type": "boolean" } } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

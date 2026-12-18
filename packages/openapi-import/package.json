@@ -1,0 +1,46 @@
+{
+  "name": "@hardender/openapi-import",
+  "version": "1.0.0",
+  "description": "Generate TypeScript types from OpenAPI 3.0 and 3.1 documents without depending on the TypeScript compiler.",
+  "keywords": [
+    "openapi",
+    "typescript",
+    "codegen",
+    "types",
+    "json-schema"
+  ],
+  "license": "MIT",
+  "author": "Deniz Özaltay",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hardender/openapi.git",
+    "directory": "packages/openapi-import"
+  },
+  "homepage": "https://github.com/hardender/openapi/tree/main/packages/openapi-import#readme",
+  "bugs": "https://github.com/hardender/openapi/issues",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "openapi-import": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}
