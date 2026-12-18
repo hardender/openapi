@@ -65,6 +65,10 @@ Instead of silently producing a wrong type, the generator throws an `Unsupported
 - `discriminator`, `$dynamicRef` and `$recursiveRef`,
 - unknown `type` values.
 
+## Related
+
+- [`@hardender/openapi-export`](https://www.npmjs.com/package/@hardender/openapi-export) builds the OpenAPI 3.1 document from operation definitions and Standard JSON Schema.
+
 ## License
 
 MIT

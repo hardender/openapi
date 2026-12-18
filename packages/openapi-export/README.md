@@ -68,7 +68,9 @@ const document = createDocument({
 
 `toJsonSchema(schema, "input" | "output")` converts a single schema the same way.
 
-Pair it with [`@hardender/openapi-import`](../openapi-import) to generate TypeScript types from the document.
+## Related
+
+- [`@hardender/openapi-import`](https://www.npmjs.com/package/@hardender/openapi-import) generates TypeScript types from the document.
 
 ## License
 
