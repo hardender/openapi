@@ -26,7 +26,7 @@
     }
   },
   "bin": {
-    "openapi-import": "./dist/cli.js"
+    "openapi-import": "dist/cli.js"
   },
   "files": [
     "dist"
