@@ -10,6 +10,7 @@ Options:
       --alphabetize     Sort paths, properties, responses and parameters
       --export-type     Emit root declarations as type aliases
       --header <text>   Prepend a line of text (for example a generated-file notice)
+      --check           Exit with an error if --output is missing or out of date, without writing it
   -h, --help            Show this message`;
 
 async function load(source: string): Promise<unknown> {
@@ -32,6 +33,7 @@ async function main(): Promise<void> {
       alphabetize: { type: "boolean", default: false },
       "export-type": { type: "boolean", default: false },
       header: { type: "string" },
+      check: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -48,6 +50,19 @@ async function main(): Promise<void> {
   const output = values.header
     ? `${values.header}\n\n${declarations}`
     : declarations;
+  if (values.check) {
+    if (!values.output) throw new Error("--check needs --output");
+    const current = await readFile(values.output, "utf8").catch(
+      () => undefined,
+    );
+    if (current !== output) {
+      process.stderr.write(
+        `${values.output} is out of date. Run openapi-import without --check to update it.\n`,
+      );
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (values.output) await writeFile(values.output, output, "utf8");
   else process.stdout.write(output);
 }

@@ -7,11 +7,12 @@ import {
   type TypeNode,
 } from "./ast.ts";
 import { UnsupportedSchemaError } from "./errors.ts";
-import { HTTP_METHODS, Transformer } from "./transform.ts";
+import { HTTP_METHODS_32, Transformer } from "./transform.ts";
 
 export { UnsupportedSchemaError } from "./errors.ts";
 
-export type HttpMethod = (typeof HTTP_METHODS)[number];
+/** A fixed Path Item method (lowercase), or an OpenAPI 3.2 `additionalOperations` method as written. */
+export type HttpMethod = (typeof HTTP_METHODS_32)[number] | (string & {});
 
 export interface GenerateOptions {
   /** Sort paths, properties, responses and parameters. Defaults to `false`. */
@@ -51,19 +52,23 @@ function assertDocument(document: unknown): asserts document is JsonObject {
   }
   if (
     typeof document.openapi !== "string" ||
-    !/^3\.[01]\./.test(document.openapi)
+    !/^3\.[012]\./.test(document.openapi)
   ) {
     throw new UnsupportedSchemaError(
-      `Only OpenAPI 3.0 and 3.1 documents are supported, received ${JSON.stringify(document.openapi)}`,
+      `Only OpenAPI 3.0, 3.1 and 3.2 documents are supported, received ${JSON.stringify(document.openapi)}`,
       "#/openapi",
     );
   }
 }
 
+function isOpenApi32(document: JsonObject): boolean {
+  return /^3\.2\./.test(String(document.openapi));
+}
+
 /**
  * Generates TypeScript declarations (`paths`, `webhooks`, `components`, `$defs` and
- * `operations`) from an OpenAPI 3.0 or 3.1 document. The output shape matches
- * openapi-typescript 7, so code written against those types keeps working.
+ * `operations`) from an OpenAPI 3.0, 3.1 or 3.2 document. For 3.0 and 3.1 the output
+ * matches openapi-typescript 7, so code written against those types keeps working.
  */
 export function generateTypes(
   document: unknown,
@@ -76,6 +81,7 @@ export function generateTypes(
     additionalProperties: options.additionalProperties ?? false,
     defaultNonNullable: options.defaultNonNullable ?? true,
     emptyObjectsUnknown: options.emptyObjectsUnknown ?? false,
+    openapi32: isOpenApi32(document),
   });
   const empty = (name: string) =>
     `export type ${name} = ${printType(record(STRING, NEVER), "", unit)};`;
@@ -125,15 +131,24 @@ export function generateTypes(
   return `${statements.join("\n")}\n`;
 }
 
-/** Lists every operation that has an `operationId`, in document order. */
+/**
+ * Lists every operation that has an `operationId`, in document order. Fixed methods are
+ * lowercase; OpenAPI 3.2 `additionalOperations` methods keep their capitalization.
+ */
 export function listOperations(document: unknown): OperationSummary[] {
   assertDocument(document);
   const operations: OperationSummary[] = [];
   const paths = isObject(document.paths) ? document.paths : {};
+  const openapi32 = isOpenApi32(document);
   for (const [path, item] of Object.entries(paths)) {
     if (!isObject(item)) continue;
-    for (const method of HTTP_METHODS) {
-      const operation = item[method];
+    const entries: [string, unknown][] = HTTP_METHODS_32.filter(
+      (method) => openapi32 || method !== "query",
+    ).map((method) => [method, item[method]]);
+    if (openapi32 && isObject(item.additionalOperations)) {
+      entries.push(...Object.entries(item.additionalOperations));
+    }
+    for (const [method, operation] of entries) {
       if (isObject(operation) && typeof operation.operationId === "string") {
         operations.push({ operationId: operation.operationId, method, path });
       }

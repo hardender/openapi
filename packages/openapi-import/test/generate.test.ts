@@ -129,3 +129,171 @@ describe("listOperations", () => {
     ]);
   });
 });
+
+describe("OpenAPI 3.2", () => {
+  const document = {
+    openapi: "3.2.1",
+    info: { title: "Pets", version: "1" },
+    paths: {
+      "/pets": {
+        get: {
+          operationId: "pets.filter",
+          parameters: [
+            {
+              name: "filter",
+              in: "querystring",
+              required: true,
+              content: {
+                "application/x-www-form-urlencoded": {
+                  schema: {
+                    type: "object",
+                    properties: { name: { type: "string" } },
+                  },
+                },
+              },
+            },
+          ],
+          responses: {
+            200: {
+              description: "Pets",
+              content: {
+                "application/json": { $ref: "#/components/mediaTypes/Pets" },
+              },
+            },
+          },
+        },
+        query: {
+          operationId: "pets.search",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  properties: { q: { type: "string" } },
+                  required: ["q"],
+                },
+              },
+            },
+          },
+          responses: {
+            200: {
+              summary: "Matches",
+              description: "Matches as JSON lines",
+              content: {
+                "application/jsonl": {
+                  itemSchema: { $ref: "#/components/schemas/Pet" },
+                },
+              },
+            },
+          },
+        },
+        additionalOperations: {
+          COPY: {
+            operationId: "pets.copy",
+            responses: { 204: { description: "Copied" } },
+          },
+        },
+      },
+    },
+    components: {
+      schemas: {
+        Pet: {
+          type: "object",
+          properties: { name: { type: "string" } },
+          required: ["name"],
+        },
+      },
+      mediaTypes: {
+        Pets: {
+          schema: {
+            type: "array",
+            items: { $ref: "#/components/schemas/Pet" },
+          },
+        },
+      },
+    },
+  };
+
+  it("types QUERY, additionalOperations, querystring, itemSchema and mediaTypes", async () => {
+    const source = generateTypes(document, { alphabetize: true });
+    assert.match(
+      source,
+      /additionalOperations: \{\n\s+COPY: operations\["pets\.copy"\];/,
+    );
+    assert.match(source, /query: operations\["pets\.search"\];/);
+    assert.match(source, /querystring: \{\n\s+name\?: string;\n\s+\};/);
+    assert.match(
+      source,
+      /"application\/jsonl": components\["schemas"\]\["Pet"\]\[\];/,
+    );
+    assert.match(
+      source,
+      /"application\/json": components\["mediaTypes"\]\["Pets"\];/,
+    );
+    assert.match(
+      source,
+      /mediaTypes: \{\n\s+Pets: components\["schemas"\]\["Pet"\]\[\];/,
+    );
+
+    const directory = await mkdtemp(join(tmpdir(), "openapi-import-32-"));
+    try {
+      await writeFile(join(directory, "api.ts"), source);
+      await writeFile(
+        join(directory, "use.ts"),
+        [
+          'import type { components, operations, paths } from "./api";',
+          "type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;",
+          "const checks: [",
+          '  Equal<operations["pets.filter"]["parameters"]["querystring"], { name?: string }>,',
+          '  Equal<operations["pets.search"]["responses"][200]["content"]["application/jsonl"], components["schemas"]["Pet"][]>,',
+          '  Equal<paths["/pets"]["additionalOperations"]["COPY"], operations["pets.copy"]>,',
+          '  Equal<paths["/pets"]["query"], operations["pets.search"]>,',
+          "] = [true, true, true, true];",
+          "export { checks };",
+        ].join("\n"),
+      );
+      const tsc = fileURLToPath(
+        new URL("../../../node_modules/.bin/tsc", import.meta.url),
+      );
+      const result = spawnSync(
+        tsc,
+        [
+          "--ignoreConfig",
+          "--noEmit",
+          "--strict",
+          "--skipLibCheck",
+          "--module",
+          "nodenext",
+          join(directory, "use.ts"),
+        ],
+        { encoding: "utf8", cwd: directory },
+      );
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("adds query, additionalOperations, querystring and mediaTypes only to 3.2 documents", async () => {
+    const composition = (await readJson("composition.json")) as object;
+    const source31 = generateTypes(composition);
+    assert.doesNotMatch(
+      source31,
+      /trace\?: never;\n\s+query\?: never|additionalOperations|querystring|mediaTypes/,
+    );
+    const source32 = generateTypes({ ...composition, openapi: "3.2.0" });
+    assert.match(source32, /trace\?: never;\n\s+query\?: never;/);
+    assert.match(source32, /additionalOperations\?: never;/);
+    assert.match(source32, /querystring\?: never;/);
+    assert.match(source32, /mediaTypes: never;/);
+  });
+
+  it("lists QUERY and additionalOperations methods", () => {
+    assert.deepEqual(listOperations(document), [
+      { operationId: "pets.filter", method: "get", path: "/pets" },
+      { operationId: "pets.search", method: "query", path: "/pets" },
+      { operationId: "pets.copy", method: "COPY", path: "/pets" },
+    ]);
+  });
+});

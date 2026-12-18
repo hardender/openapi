@@ -31,6 +31,8 @@ export interface TransformOptions {
   readonly additionalProperties: boolean;
   readonly defaultNonNullable: boolean;
   readonly emptyObjectsUnknown: boolean;
+  /** The document is OpenAPI 3.2: emit `query`, `additionalOperations`, `querystring` and `mediaTypes`. */
+  readonly openapi32: boolean;
 }
 
 export const HTTP_METHODS = [
@@ -45,6 +47,7 @@ export const HTTP_METHODS = [
 ] as const;
 
 const PARAMETER_LOCATIONS = ["query", "header", "path", "cookie"] as const;
+export const HTTP_METHODS_32 = [...HTTP_METHODS, "query"] as const;
 const SCHEMA_TYPES = new Set([
   "null",
   "string",
@@ -67,6 +70,7 @@ const COMPONENT_KINDS = [
   "headers",
   "pathItems",
 ] as const;
+const COMPONENT_KINDS_32 = [...COMPONENT_KINDS, "mediaTypes"] as const;
 
 function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -499,52 +503,86 @@ export class Transformer {
     const members: Member[] = [
       ...this.parameters(pathParameters, [...path, "parameters"]),
     ];
-    for (const method of HTTP_METHODS) {
+    const methods = this.options.openapi32 ? HTTP_METHODS_32 : HTTP_METHODS;
+    for (const method of methods) {
       const operation = item[method];
-      if (!isObject(operation)) {
-        members.push(property(method, NEVER, { optional: true }));
-        continue;
-      }
-      const keyed = new Map<string, unknown>();
-      if (!("$ref" in operation)) {
-        const operationParameters = Array.isArray(operation.parameters)
-          ? operation.parameters
-          : [];
-        for (const parameter of [...pathParameters, ...operationParameters]) {
-          const resolved =
-            isObject(parameter) && "$ref" in parameter
-              ? this.resolve(String(parameter.$ref), path)
-              : parameter;
-          const source = isObject(resolved) ? resolved : {};
-          keyed.set(`${String(source.in)}-${String(source.name)}`, parameter);
-        }
-      }
-      const operationPath = [...path, method];
-      let type: TypeNode;
-      if ("$ref" in operation) {
-        type = this.ref(operation.$ref, operationPath);
-      } else if (operation.operationId) {
-        const operationId = String(operation.operationId).replace(/#/g, "/");
-        type = reference(indexedAccess("operations", [operationId]));
-        const members = this.operation(
-          { ...operation, parameters: [...keyed.values()] },
-          operationPath,
-        );
-        this.operations ??= [];
-        this.operations.push(property(operationId, object(members)));
-      } else {
-        type = object(
-          this.operation(
-            { ...operation, parameters: [...keyed.values()] },
-            operationPath,
-          ),
-        );
-      }
       members.push(
-        property(method, type, { comment: documentationComment(operation) }),
+        isObject(operation)
+          ? this.operationMember(method, operation, pathParameters, [
+              ...path,
+              method,
+            ])
+          : property(method, NEVER, { optional: true }),
+      );
+    }
+    if (this.options.openapi32) {
+      const additional = this.entries(item.additionalOperations).filter(
+        ([, operation]) => isObject(operation),
+      );
+      members.push(
+        additional.length > 0
+          ? property(
+              "additionalOperations",
+              object(
+                additional.map(([method, operation]) =>
+                  this.operationMember(
+                    method,
+                    operation as JsonObject,
+                    pathParameters,
+                    [...path, "additionalOperations", method],
+                  ),
+                ),
+              ),
+            )
+          : property("additionalOperations", NEVER, { optional: true }),
       );
     }
     return object(members);
+  }
+
+  private operationMember(
+    method: string,
+    operation: JsonObject,
+    pathParameters: readonly unknown[],
+    operationPath: Path,
+  ): Member {
+    const keyed = new Map<string, unknown>();
+    if (!("$ref" in operation)) {
+      const operationParameters = Array.isArray(operation.parameters)
+        ? operation.parameters
+        : [];
+      for (const parameter of [...pathParameters, ...operationParameters]) {
+        const resolved =
+          isObject(parameter) && "$ref" in parameter
+            ? this.resolve(String(parameter.$ref), operationPath)
+            : parameter;
+        const source = isObject(resolved) ? resolved : {};
+        keyed.set(`${String(source.in)}-${String(source.name)}`, parameter);
+      }
+    }
+    let type: TypeNode;
+    if ("$ref" in operation) {
+      type = this.ref(operation.$ref, operationPath);
+    } else if (operation.operationId) {
+      const operationId = String(operation.operationId).replace(/#/g, "/");
+      type = reference(indexedAccess("operations", [operationId]));
+      const members = this.operation(
+        { ...operation, parameters: [...keyed.values()] },
+        operationPath,
+      );
+      this.operations ??= [];
+      this.operations.push(property(operationId, object(members)));
+    } else {
+      type = object(
+        this.operation(
+          { ...operation, parameters: [...keyed.values()] },
+          operationPath,
+        ),
+      );
+    }
+    return property(method, type, {
+      comment: documentationComment(operation),
+    });
   }
 
   private operation(operation: JsonObject, path: Path): Member[] {
@@ -627,7 +665,36 @@ export class Transformer {
         }),
       );
     }
+    if (this.options.openapi32) {
+      locations.push(this.querystring(parameters, path));
+    }
     return [property("parameters", object(locations))];
+  }
+
+  private querystring(parameters: readonly unknown[], path: Path): Member {
+    for (const original of parameters) {
+      const resolved =
+        isObject(original) && "$ref" in original
+          ? this.resolve(String(original.$ref), path)
+          : original;
+      if (!isObject(resolved) || resolved.in !== "querystring") continue;
+      const [entry] = this.entries(resolved.content);
+      const type = entry
+        ? this.media(entry[1], [
+            ...path,
+            "parameters",
+            "querystring",
+            String(resolved.name),
+            "content",
+            entry[0],
+          ])
+        : UNKNOWN;
+      return property("querystring", type, {
+        optional: !resolved.required,
+        comment: documentationComment(resolved),
+      });
+    }
+    return property("querystring", NEVER, { optional: true });
   }
 
   public requestBody(body: unknown, path: Path): TypeNode {
@@ -656,9 +723,13 @@ export class Transformer {
   }
 
   private media(media: unknown, path: Path): TypeNode {
-    return isObject(media) && media.schema
-      ? this.schema(media.schema, path)
-      : UNKNOWN;
+    if (!isObject(media)) return UNKNOWN;
+    if ("$ref" in media) return this.ref(media.$ref, path);
+    if (media.schema) return this.schema(media.schema, path);
+    if (media.itemSchema) {
+      return array(this.schema(media.itemSchema, [...path, "itemSchema"]));
+    }
+    return UNKNOWN;
   }
 
   private responses(responses: unknown, path: Path): TypeNode {
@@ -742,7 +813,8 @@ export class Transformer {
 
   public components(components: JsonObject): TypeNode {
     const members: Member[] = [];
-    for (const kind of COMPONENT_KINDS) {
+    const kinds = this.options.openapi32 ? COMPONENT_KINDS_32 : COMPONENT_KINDS;
+    for (const kind of kinds) {
       const items: Member[] = [];
       for (const [name, item] of this.entries(components[kind])) {
         const path = ["components", kind, name];
@@ -765,6 +837,9 @@ export class Transformer {
             break;
           case "pathItems":
             type = isObject(item) ? this.pathItem(item, path) : NEVER;
+            break;
+          case "mediaTypes":
+            type = this.media(item, path);
             break;
         }
         items.push(
