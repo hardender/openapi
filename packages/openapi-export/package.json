@@ -1,6 +1,6 @@
 {
   "name": "@hardender/openapi-export",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Build OpenAPI 3.1 documents from framework-agnostic operation definitions and Standard JSON Schema validators.",
   "keywords": [
     "openapi",
