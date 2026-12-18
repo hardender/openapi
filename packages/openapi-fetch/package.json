@@ -1,6 +1,6 @@
 {
   "name": "@hardender/openapi-fetch",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Typed fetch client for OpenAPI operations, driven by generated operation types.",
   "keywords": [
     "openapi",

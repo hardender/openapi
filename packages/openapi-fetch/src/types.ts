@@ -1,9 +1,20 @@
 export type HttpMethod =
-  "GET" | "PUT" | "POST" | "DELETE" | "OPTIONS" | "HEAD" | "PATCH" | "TRACE";
+  | "GET"
+  | "PUT"
+  | "POST"
+  | "DELETE"
+  | "OPTIONS"
+  | "HEAD"
+  | "PATCH"
+  | "TRACE"
+  | "QUERY";
+
+/** A fixed method, or (OpenAPI 3.2 `additionalOperations`) any other HTTP method token. */
+export type OperationMethod = HttpMethod | (string & {});
 
 export interface Operation<
   TId extends string = string,
-  TMethod extends HttpMethod = HttpMethod,
+  TMethod extends OperationMethod = OperationMethod,
   TPath extends string = string,
 > {
   readonly id: TId;
@@ -73,6 +84,13 @@ export type PathParameters<TOperation> = Exclude<
   undefined
 >;
 
+export type QueryString<TOperation> = Exclude<
+  ParametersOf<TOperation> extends { querystring?: infer TQuery }
+    ? TQuery
+    : never,
+  undefined
+>;
+
 export type QueryParameters<TOperation> = Exclude<
   ParametersOf<TOperation> extends { query?: infer TQuery } ? TQuery : never,
   undefined
@@ -102,6 +120,7 @@ export type RequestInput<TOperation> = Section<
   "path"
 > &
   Section<ParametersOf<TOperation>, "query", "query"> &
+  Section<ParametersOf<TOperation>, "querystring", "querystring"> &
   HeaderSection<ParametersOf<TOperation>> &
   BodySection<TOperation> &
   CallOptions;

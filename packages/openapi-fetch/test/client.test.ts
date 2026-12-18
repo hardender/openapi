@@ -76,6 +76,58 @@ interface operations {
   };
 }
 
+interface operations32 {
+  "pets.search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+      querystring?: never;
+    };
+    requestBody: { content: { "application/json": { q: string } } };
+    responses: {
+      200: {
+        headers: { [name: string]: unknown };
+        content: { "application/json": Pet[] };
+      };
+    };
+  };
+  "pets.filter": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+      querystring: { name?: string; tag?: string[] };
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: { [name: string]: unknown };
+        content: { "application/json": Pet[] };
+      };
+    };
+  };
+  "pets.copy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: { petId: string };
+      cookie?: never;
+      querystring?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: { headers: { [name: string]: unknown }; content?: never };
+    };
+  };
+}
+
+const searchPets = defineOperation("pets.search", "QUERY", "/pets");
+const filterPets = defineOperation("pets.filter", "GET", "/pets/filter");
+const copyPet = defineOperation("pets.copy", "COPY", "/pets/{petId}");
+
 const listPets = defineOperation("pets.list", "GET", "/pets");
 const getPet = defineOperation("pets.get", "GET", "/pets/{petId}");
 const createPet = defineOperation("pets.create", "POST", "pets");
@@ -389,5 +441,73 @@ describe("createClient", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe("OpenAPI 3.2 operations", () => {
+  function typeChecks32() {
+    const client = createClient<operations32>({ baseUrl: "https://api.test" });
+    void client.request(searchPets, { body: { q: "rex" } });
+    void client.request(filterPets, { querystring: { name: "rex" } });
+    // @ts-expect-error querystring is required
+    void client.request(filterPets);
+    // @ts-expect-error querystring values are typed
+    void client.request(filterPets, { querystring: { name: 1 } });
+    // @ts-expect-error the operation has no query parameters
+    void client.request(filterPets, { querystring: {}, query: { a: "1" } });
+  }
+  void typeChecks32;
+
+  it("sends QUERY with a JSON body and custom methods as written", async () => {
+    const { calls, fetch } = recorder(() => json([]));
+    const client = createClient<operations32>({
+      baseUrl: "https://api.test",
+      fetch,
+    });
+
+    await client.request(searchPets, { body: { q: "rex" } });
+    const copy = createClient<operations32>({
+      baseUrl: "https://api.test",
+      fetch: async (url, init) => {
+        calls.push({ url, init });
+        return new Response(null, { status: 204 });
+      },
+    });
+    await copy.request(copyPet, { path: { petId: "1" } });
+
+    assert.equal(calls[0]?.init.method, "QUERY");
+    assert.equal(calls[0]?.init.body, JSON.stringify({ q: "rex" }));
+    assert.equal(calls[1]?.init.method, "COPY");
+    assert.equal(calls[1]?.url.href, "https://api.test/pets/1");
+  });
+
+  it("serializes a querystring object as form fields or keeps a string as is", async () => {
+    const { calls, fetch } = recorder(() => json([]));
+    const client = createClient<operations32>({
+      baseUrl: "https://api.test",
+      fetch,
+    });
+
+    await client.request(filterPets, {
+      querystring: { name: "a b", tag: ["x", "y"] },
+    });
+    await client.send(filterPets, { querystring: "?name=a+b" as never });
+
+    assert.equal(calls[0]?.url.search, "?name=a%20b&tag=x&tag=y");
+    assert.equal(calls[1]?.url.search, "?name=a+b");
+  });
+
+  it("rejects query and querystring together", async () => {
+    const client = createClient<operations32>({
+      baseUrl: "https://api.test",
+      fetch: async () => json([]),
+    });
+    await assert.rejects(
+      client.request(filterPets, {
+        querystring: {},
+        query: { a: "1" },
+      } as never),
+      /cannot send both query and querystring/,
+    );
   });
 });

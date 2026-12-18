@@ -85,6 +85,12 @@ const pet = await api.request(apiOperations["pets.get"], {
 
 Path values are URL-encoded. Query arrays repeat the parameter (`tag=a&tag=b`) and `undefined` or `null` values are skipped. Bodies are sent as JSON.
 
+### OpenAPI 3.2
+
+- `QUERY` operations take a JSON `body` like `POST`: `defineOperation("pets.search", "QUERY", "/pets")`.
+- Methods from `additionalOperations` are sent as written: `defineOperation("pets.copy", "COPY", "/pets/{petId}")`.
+- An `in: "querystring"` parameter is passed as `querystring`. An object is encoded like form fields (the `application/x-www-form-urlencoded` case); a string is used as the query string as is. `query` and `querystring` cannot be combined.
+
 ### Responses
 
 - `request()` returns the parsed JSON body, or `undefined` for `204`, `HEAD` and empty responses.
@@ -124,6 +130,7 @@ The types behind the client are exported for writing your own wrappers. Each tak
 | `RequestArgs<O>`     | `[input]`, or `[input?]` when nothing is required.                         |
 | `ResponseBody<O>`    | The JSON body of the 2xx responses, `undefined` for responses without one. |
 | `RequestBody<O>`     | The JSON request body.                                                     |
+| `QueryString<O>`     | The OpenAPI 3.2 `querystring` parameter.                                   |
 | `QueryParameters<O>` | The query parameters.                                                      |
 | `PathParameters<O>`  | The path parameters.                                                       |
 

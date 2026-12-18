@@ -8,8 +8,8 @@ import {
 import type {
   CallOptions,
   HeaderValues,
-  HttpMethod,
   Operation,
+  OperationMethod,
   ParameterValue,
   RequestArgs,
   RequestOptions,
@@ -49,6 +49,7 @@ type Input = CallOptions &
   Readonly<{
     path?: Values | undefined;
     query?: Values | undefined;
+    querystring?: Values | string | undefined;
     headers?: HeaderValues | undefined;
     body?: unknown;
   }>;
@@ -66,7 +67,7 @@ const REQUEST_OPTIONS = [
 
 export function defineOperation<
   const TId extends string,
-  const TMethod extends HttpMethod,
+  const TMethod extends OperationMethod,
   const TPath extends string,
 >(id: TId, method: TMethod, path: TPath): Operation<TId, TMethod, TPath> {
   return Object.freeze({ id, method, path });
@@ -85,8 +86,17 @@ export function createClient<TOperations>(
     read: (response: Response) => Promise<TResult>,
   ): Promise<TResult> {
     const { method, path } = operation;
+    if (input.query !== undefined && input.querystring !== undefined) {
+      throw new TypeError(
+        `${method} ${path} cannot send both query and querystring`,
+      );
+    }
+    const query =
+      typeof input.querystring === "string"
+        ? input.querystring.replace(/^\?/, "")
+        : formatQuery(input.querystring ?? input.query).slice(1);
     const url = new URL(
-      root + formatPath(path, input.path) + formatQuery(input.query),
+      root + formatPath(path, input.path) + (query ? `?${query}` : ""),
     );
     const headers: Record<string, string> = { Accept: "application/json" };
     if (input.body !== undefined) {
