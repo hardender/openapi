@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish ${{ github.event.release.tag_name }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+
+      - name: Resolve package from tag
+        id: package
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^(openapi-import|openapi-export)@([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Tag must look like openapi-import@1.2.3 or openapi-export@1.2.3" >&2
+            exit 1
+          fi
+          name="${BASH_REMATCH[1]}"
+          version="${BASH_REMATCH[2]}"
+          declared="$(node -p "require('./packages/$name/package.json').version")"
+          if [[ "$declared" != "$version" ]]; then
+            echo "packages/$name/package.json declares $declared, tag says $version" >&2
+            exit 1
+          fi
+          echo "directory=packages/$name" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test
+        run: pnpm test
+
+      - name: Update npm for trusted publishing
+        run: npm install --global npm@11
+
+      - name: Publish to npm
+        working-directory: ${{ steps.package.outputs.directory }}
+        run: npm publish --access public
