@@ -1,0 +1,43 @@
+{
+  "name": "@hardender/openapi-fetch",
+  "version": "1.0.0",
+  "description": "Typed fetch client for OpenAPI operations, driven by generated operation types.",
+  "keywords": [
+    "openapi",
+    "fetch",
+    "http-client",
+    "typescript",
+    "api-contract"
+  ],
+  "license": "MIT",
+  "author": "Deniz Özaltay",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hardender/openapi.git",
+    "directory": "packages/openapi-fetch"
+  },
+  "homepage": "https://github.com/hardender/openapi/tree/main/packages/openapi-fetch#readme",
+  "bugs": "https://github.com/hardender/openapi/issues",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'test/**/*.test.ts'"
+  }
+}
