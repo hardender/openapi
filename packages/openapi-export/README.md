@@ -71,6 +71,7 @@ const document = createDocument({
 ## Related
 
 - [`@hardender/openapi-import`](https://www.npmjs.com/package/@hardender/openapi-import) generates TypeScript types from the document.
+- [`@hardender/openapi-fetch`](https://www.npmjs.com/package/@hardender/openapi-fetch) calls the operations with a typed `fetch` client.
 
 ## License
 

@@ -6,6 +6,7 @@ Framework-agnostic OpenAPI 3.1 tooling with no runtime dependencies.
 | ------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | [`@hardender/openapi-export`](packages/openapi-export) | Build an OpenAPI 3.1 document from operation definitions and Standard JSON Schema. |
 | [`@hardender/openapi-import`](packages/openapi-import) | Generate TypeScript types from an OpenAPI 3.0 or 3.1 document.                     |
+| [`@hardender/openapi-fetch`](packages/openapi-fetch)   | Call OpenAPI operations with a typed `fetch` client.                               |
 
 ## Development
 

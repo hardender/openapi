@@ -37,8 +37,8 @@ jobs:
         env:
           TAG: ${{ github.event.release.tag_name }}
         run: |
-          if [[ ! "$TAG" =~ ^(openapi-import|openapi-export)@([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "Tag must look like openapi-import@1.2.3 or openapi-export@1.2.3" >&2
+          if [[ ! "$TAG" =~ ^(openapi-import|openapi-export|openapi-fetch)@([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "Tag must look like openapi-import@1.2.3, openapi-export@1.2.3 or openapi-fetch@1.2.3" >&2
             exit 1
           fi
           name="${BASH_REMATCH[1]}"

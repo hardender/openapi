@@ -68,6 +68,7 @@ Instead of silently producing a wrong type, the generator throws an `Unsupported
 ## Related
 
 - [`@hardender/openapi-export`](https://www.npmjs.com/package/@hardender/openapi-export) builds the OpenAPI 3.1 document from operation definitions and Standard JSON Schema.
+- [`@hardender/openapi-fetch`](https://www.npmjs.com/package/@hardender/openapi-fetch) calls the operations with a typed `fetch` client.
 
 ## License
 
