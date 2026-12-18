@@ -1,0 +1,46 @@
+{
+  "name": "@hardender/openapi-export",
+  "version": "1.0.0",
+  "description": "Build OpenAPI 3.1 documents from framework-agnostic operation definitions and Standard JSON Schema validators.",
+  "keywords": [
+    "openapi",
+    "standard-schema",
+    "json-schema",
+    "zod",
+    "api-contract"
+  ],
+  "license": "MIT",
+  "author": "Deniz Özaltay",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hardender/openapi.git",
+    "directory": "packages/openapi-export"
+  },
+  "homepage": "https://github.com/hardender/openapi/tree/main/packages/openapi-export#readme",
+  "bugs": "https://github.com/hardender/openapi/issues",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "devDependencies": {
+    "zod": "^4.6.7"
+  }
+}

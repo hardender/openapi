@@ -1,0 +1,75 @@
+# @hardender/openapi-export
+
+Build an OpenAPI 3.1 document from plain operation definitions.
+
+- **Framework-agnostic.** Describe operations as data; use them with Hono, Express, Fastify, Bun or anything else.
+- **Validator-agnostic.** Schemas can be any [Standard JSON Schema](https://standardschema.dev) validator (Zod 4, Valibot, ArkType, ...) or plain JSON Schema objects.
+- **No runtime dependencies.**
+
+```sh
+pnpm add @hardender/openapi-export
+```
+
+## Usage
+
+```ts
+import { createDocument } from "@hardender/openapi-export";
+import { z } from "zod";
+
+const Pet = z.object({ id: z.string(), name: z.string() }).meta({ id: "Pet" });
+
+const document = createDocument({
+  info: { title: "Pets API", version: "1.0.0" },
+  servers: [{ url: "/v1" }],
+  components: {
+    securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+  },
+  operations: [
+    {
+      operationId: "pets.get",
+      method: "GET",
+      path: "/pets/{petId}",
+      summary: "Get a pet",
+      tags: ["pets"],
+      security: [{ bearer: [] }],
+      parameters: [{ name: "petId", in: "path", schema: z.string() }],
+      responses: {
+        200: {
+          description: "The pet",
+          content: { "application/json": { schema: Pet } },
+        },
+        404: { description: "Not found" },
+      },
+    },
+  ],
+});
+```
+
+- Requests (`parameters`, `requestBody`) use each schema's **input** shape; responses and response headers use the **output** shape.
+- Nested `$defs` are hoisted into `components.schemas` and references are rewritten. Identical definitions share one component; pass `definitionName` to choose names yourself.
+- Query parameters that accept arrays get `style: "form"` and `explode: true` unless you set them.
+- A parameter without a `description` inherits the schema's description.
+- Document fields are written in a stable order (`openapi`, `info`, extensions, `servers`, `tags`, `paths`, `components`), and paths keep the order of the operations, so the output is safe to commit and diff.
+
+### Options
+
+| Option           | Description                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `info`           | The OpenAPI `info` object.                                                                   |
+| `operations`     | Operation definitions.                                                                       |
+| `extensions`     | Document-level `x-` fields, written right after `info`.                                      |
+| `servers`        | The `servers` array.                                                                         |
+| `tags`           | Tag objects. Defaults to the sorted, unique tags of the operations.                          |
+| `components`     | Components such as `securitySchemes`.                                                        |
+| `libraryOptions` | Passed to Standard JSON Schema converters, for example `{ unrepresentable: "any" }` for Zod. |
+| `definitionName` | `(name, index) => string` for hoisted `$defs` entries.                                       |
+
+`createDocument` throws an `OpenApiExportError` for duplicate operation ids or method/path pairs, unknown methods, paths that do not start with `/`, and path templates whose parameters do not match the declared path parameters.
+
+`toJsonSchema(schema, "input" | "output")` converts a single schema the same way.
+
+Pair it with [`@hardender/openapi-import`](../openapi-import) to generate TypeScript types from the document.
+
+## License
+
+MIT
