@@ -5,6 +5,7 @@ A typed `fetch` client for OpenAPI operations.
 - **Typed from your generated `operations`.** Path, query, header and body inputs are checked against the operation, and the result is the operation's JSON success response.
 - **Plain `fetch` underneath.** Bring your own `fetch` for auth, cookies or tests; the client only builds the request and reads the response.
 - **No runtime dependencies.**
+- **Runs wherever `fetch` does.** Browsers, Node.js 24+, Electron and Cloudflare Workers; it only needs `fetch`, `URL` and `AbortController`.
 
 ```sh
 pnpm add @hardender/openapi-fetch
@@ -33,6 +34,41 @@ await api.request(createPet, { body: { name: "Rex" } });
 
 The operation `id` is the key of `operations` (the OpenAPI `operationId`), so a wrong path parameter, query value or body is a type error. The input is optional when the operation has nothing required.
 
+### Generating the operation definitions
+
+Instead of writing `defineOperation` calls by hand, generate them next to the types with `listOperations()` from `@hardender/openapi-import`. It returns lowercase methods, so upper-case them for `defineOperation`:
+
+```ts
+import { readFile, writeFile } from "node:fs/promises";
+import { listOperations } from "@hardender/openapi-import";
+
+const document = JSON.parse(await readFile("openapi.json", "utf8"));
+const entries = listOperations(document).map(
+  ({ operationId, method, path }) =>
+    `  ${JSON.stringify(operationId)}: defineOperation(${JSON.stringify(operationId)}, ${JSON.stringify(method.toUpperCase())}, ${JSON.stringify(path)}),`,
+);
+await writeFile(
+  "src/generated/operations.ts",
+  [
+    "// Generated. Do not edit.",
+    'import { defineOperation } from "@hardender/openapi-fetch";',
+    "",
+    "export const apiOperations = {",
+    ...entries,
+    "};",
+    "",
+  ].join("\n"),
+);
+```
+
+```ts
+import { apiOperations } from "./generated/operations";
+
+const pet = await api.request(apiOperations["pets.get"], {
+  path: { petId: "42" },
+});
+```
+
 ### Client options
 
 | Option      | Description                                                                                          |
@@ -52,7 +88,7 @@ Path values are URL-encoded. Query arrays repeat the parameter (`tag=a&tag=b`) a
 ### Responses
 
 - `request()` returns the parsed JSON body, or `undefined` for `204`, `HEAD` and empty responses.
-- `send()` returns the `Response` for anything else, such as files.
+- `send()` returns the successful `Response` unread, for anything that is not JSON, such as files.
 
 ### Errors
 
@@ -64,6 +100,40 @@ Path values are URL-encoded. Query arrays repeat the parameter (`tag=a&tag=b`) a
 | `OpenApiNetworkError`  | `fetch` failed; the original error is the `cause`.                        |
 
 All of them extend `OpenApiFetchError` and carry the `method` and path template. An abort from your own `signal` is rethrown unchanged, and a missing path parameter throws a `TypeError` before anything is sent.
+
+```ts
+import { OpenApiResponseError } from "@hardender/openapi-fetch";
+
+try {
+  return await api.request(getPet, { path: { petId: "42" } });
+} catch (error) {
+  if (error instanceof OpenApiResponseError && error.status === 404) {
+    return undefined;
+  }
+  throw error;
+}
+```
+
+## Types
+
+The types behind the client are exported for writing your own wrappers. Each takes one operation, such as `operations["pets.get"]`:
+
+| Type                 | Description                                                                |
+| -------------------- | -------------------------------------------------------------------------- |
+| `RequestInput<O>`    | The input object: `path`, `query`, `headers`, `body` and call options.     |
+| `RequestArgs<O>`     | `[input]`, or `[input?]` when nothing is required.                         |
+| `ResponseBody<O>`    | The JSON body of the 2xx responses, `undefined` for responses without one. |
+| `RequestBody<O>`     | The JSON request body.                                                     |
+| `QueryParameters<O>` | The query parameters.                                                      |
+| `PathParameters<O>`  | The path parameters.                                                       |
+
+```ts
+import type { RequestInput, ResponseBody } from "@hardender/openapi-fetch";
+import type { operations } from "./generated/api";
+
+type GetPetInput = RequestInput<operations["pets.get"]>;
+type Pet = ResponseBody<operations["pets.get"]>;
+```
 
 ## Related
 
