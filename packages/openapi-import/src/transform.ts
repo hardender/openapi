@@ -6,6 +6,7 @@ import {
   STRING,
   UNKNOWN,
   array,
+  eagerReferences,
   indexSignature,
   indexedAccess,
   intersection,
@@ -16,6 +17,7 @@ import {
   property,
   record,
   reference,
+  renameEagerReferences,
   union,
   type Member,
   type TypeNode,
@@ -98,11 +100,17 @@ function parseLocalRef(ref: unknown, path: Path): string[] {
   return ref.slice(2).split("/").map(unescapePointer);
 }
 
+export interface TypeAlias {
+  readonly name: string;
+  readonly type: TypeNode;
+}
+
 export class Transformer {
   private readonly document: JsonObject;
   private readonly options: TransformOptions;
   private operations: Member[] | undefined;
   private readonly helpers: string[] = [];
+  private readonly aliases: TypeAlias[] = [];
 
   public constructor(document: JsonObject, options: TransformOptions) {
     this.document = document;
@@ -115,6 +123,10 @@ export class Transformer {
 
   public get footerHelpers(): readonly string[] {
     return this.helpers;
+  }
+
+  public get recursiveAliases(): readonly TypeAlias[] {
+    return this.aliases;
   }
 
   private entries(value: unknown): [string, unknown][] {
@@ -846,8 +858,69 @@ export class Transformer {
           property(name, type, { comment: documentationComment(item) }),
         );
       }
-      members.push(property(kind, items.length > 0 ? object(items) : NEVER));
+      const declared = kind === "schemas" ? this.aliasRecursive(items) : items;
+      members.push(
+        property(kind, declared.length > 0 ? object(declared) : NEVER),
+      );
     }
     return object(members);
+  }
+
+  /**
+   * TypeScript rejects a property whose type reaches itself through arrays or tuples
+   * (TS2502) but accepts the same type in a type alias, so those schemas get one.
+   */
+  private aliasRecursive(schemas: readonly Member[]): Member[] {
+    const references = new Map(
+      schemas.flatMap((member) =>
+        member.kind === "property"
+          ? [
+              [
+                indexedAccess("components", ["schemas", member.name]),
+                eagerReferences(member.type),
+              ] as const,
+            ]
+          : [],
+      ),
+    );
+    const reachesItself = (start: string): boolean => {
+      const pending = [...(references.get(start) ?? [])];
+      const visited = new Set<string>();
+      for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+        if (name === start) return true;
+        if (visited.has(name)) continue;
+        visited.add(name);
+        pending.push(...(references.get(name) ?? []));
+      }
+      return false;
+    };
+    const names = new Map<string, string>();
+    for (const member of schemas) {
+      if (member.kind !== "property") continue;
+      const access = indexedAccess("components", ["schemas", member.name]);
+      if (reachesItself(access)) {
+        names.set(access, this.aliasName(member.name, [...names.values()]));
+      }
+    }
+    return schemas.map((member) => {
+      if (member.kind !== "property") return member;
+      const name = names.get(
+        indexedAccess("components", ["schemas", member.name]),
+      );
+      if (name === undefined) return member;
+      this.aliases.push({
+        name,
+        type: renameEagerReferences(member.type, names),
+      });
+      return { ...member, type: reference(name) };
+    });
+  }
+
+  private aliasName(schema: string, taken: readonly string[]): string {
+    const base = `Recursive${schema.replace(/[^A-Za-z0-9_$]/g, "_")}`;
+    let name = base;
+    for (let suffix = 2; taken.includes(name); suffix += 1)
+      name = `${base}_${String(suffix)}`;
+    return name;
   }
 }

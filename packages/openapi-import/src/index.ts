@@ -68,7 +68,8 @@ function isOpenApi32(document: JsonObject): boolean {
 /**
  * Generates TypeScript declarations (`paths`, `webhooks`, `components`, `$defs` and
  * `operations`) from an OpenAPI 3.0, 3.1 or 3.2 document. For 3.0 and 3.1 the output
- * matches openapi-typescript 7, so code written against those types keeps working.
+ * matches openapi-typescript 7, so code written against those types keeps working; only
+ * recursive schemas that would not compile there are moved into a type alias.
  */
 export function generateTypes(
   document: unknown,
@@ -125,7 +126,12 @@ export function generateTypes(
       `export interface operations {\n${printMembers(operations, unit, unit)}\n}`,
     );
   }
-  statements.push(...transformer.footerHelpers);
+  statements.push(
+    ...transformer.recursiveAliases.map(
+      ({ name, type }) => `type ${name} = ${printType(type, "", unit)};`,
+    ),
+    ...transformer.footerHelpers,
+  );
   if (!operations || operations.length === 0)
     statements.push(empty("operations"));
   return `${statements.join("\n")}\n`;

@@ -70,6 +70,8 @@ For 3.2 documents every path item also gets `query` and `additionalOperations`, 
 
 Everything that affects the shape of a type is supported: `type` (including type arrays), `properties`, `required`, `additionalProperties`, `patternProperties`, `items`, `prefixItems`, `enum`, `const`, `allOf`, `anyOf`, `oneOf`, `nullable` (3.0), `readOnly`, `$defs` and local `$ref`s. Titles, descriptions, formats, defaults, examples and `deprecated` become JSDoc comments.
 
+A component schema that contains itself through an array or tuple, such as a JSON value, is emitted through a `type Recursive<Name>` alias, because TypeScript rejects it as a plain property. Cycles through a `$ref` into a schema's `properties` are not rewritten, and a union that directly contains itself has no TypeScript equivalent; the compiler reports both.
+
 Validation-only keywords such as `pattern`, `minimum` or `propertyNames` cannot be expressed in TypeScript and are ignored; the resulting type is wider, never narrower.
 
 Instead of silently producing a wrong type, the generator throws an `UnsupportedSchemaError` (with a JSON pointer) for:

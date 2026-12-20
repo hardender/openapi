@@ -81,6 +81,77 @@ describe("generateTypes", async () => {
     }
   });
 
+  for (const [variant, options] of Object.entries(variants))
+    it(`emits recursive schemas that the TypeScript compiler accepts (${variant})`, async () => {
+      const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+      const source = generateTypes(
+        {
+          openapi: "3.2.1",
+          info: { title: "x", version: "1" },
+          components: {
+            schemas: {
+              Json: {
+                anyOf: [
+                  { type: "string" },
+                  { type: "array", items: ref("Json") },
+                  { type: "object", additionalProperties: ref("Json") },
+                ],
+              },
+              Left: { anyOf: [{ type: "string" }, ref("Right")] },
+              Right: { type: "array", items: ref("Left") },
+              "tree-node": { type: "array", items: ref("tree-node") },
+              tree_node: { type: "array", items: ref("tree_node") },
+              Comment: {
+                type: "object",
+                properties: {
+                  replies: { type: "array", items: ref("Comment") },
+                },
+              },
+              UsesJson: { type: "array", items: ref("Json") },
+            },
+          },
+        },
+        options,
+      );
+      assert.deepEqual(
+        [...source.matchAll(/^type (\w+) =/gm)].map((match) => match[1]).sort(),
+        [
+          "RecursiveJson",
+          "RecursiveLeft",
+          "RecursiveRight",
+          "Recursivetree_node",
+          "Recursivetree_node_2",
+        ],
+      );
+      const directory = await mkdtemp(join(tmpdir(), "openapi-import-"));
+      try {
+        const file = join(directory, "recursive.ts");
+        await writeFile(
+          file,
+          `${source}
+type Schemas = components["schemas"];
+export const json: Schemas["Json"] = ["a", { b: ["c", {}] }];
+export const left: Schemas["Left"] = ["a", ["b", []]];
+// @ts-expect-error numbers are not part of the schema
+export const wrongJson: Schemas["Json"] = ["a", { b: [1] }];
+// @ts-expect-error numbers are not part of the schema
+export const wrongLeft: Schemas["Left"] = [[1]];
+`,
+        );
+        const tsc = fileURLToPath(
+          new URL("../../../node_modules/.bin/tsc", import.meta.url),
+        );
+        const result = spawnSync(
+          tsc,
+          ["--ignoreConfig", "--noEmit", "--strict", file],
+          { encoding: "utf8", cwd: directory },
+        );
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+
   it("respects a custom indent", async () => {
     const source = generateTypes(await readJson("minimal.json"), {
       indent: "\t",

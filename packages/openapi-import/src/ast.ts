@@ -206,6 +206,56 @@ export function indexedAccess(
   );
 }
 
+/**
+ * Names that TypeScript resolves while it resolves `type` itself. Object members are
+ * resolved later, so references inside them never make a declaration circular.
+ */
+export function eagerReferences(type: TypeNode): string[] {
+  switch (type.kind) {
+    case "reference":
+      return [type.name, ...(type.args ?? []).flatMap(eagerReferences)];
+    case "array":
+      return eagerReferences(type.element);
+    case "tuple":
+      return [...type.elements, ...(type.rest ? [type.rest] : [])].flatMap(
+        eagerReferences,
+      );
+    case "union":
+    case "intersection":
+      return type.types.flatMap(eagerReferences);
+    default:
+      return [];
+  }
+}
+
+/** Renames the references that {@link eagerReferences} reports. */
+export function renameEagerReferences(
+  type: TypeNode,
+  names: ReadonlyMap<string, string>,
+): TypeNode {
+  const rename = (node: TypeNode) => renameEagerReferences(node, names);
+  switch (type.kind) {
+    case "reference":
+      return reference(
+        names.get(type.name) ?? type.name,
+        type.args?.map(rename),
+      );
+    case "array":
+      return array(rename(type.element));
+    case "tuple":
+      return {
+        ...type,
+        elements: type.elements.map(rename),
+        ...(type.rest ? { rest: rename(type.rest) } : {}),
+      };
+    case "union":
+    case "intersection":
+      return { ...type, types: type.types.map(rename) };
+    default:
+      return type;
+  }
+}
+
 function needsParentheses(type: TypeNode): boolean {
   return type.kind === "union" || type.kind === "intersection";
 }
