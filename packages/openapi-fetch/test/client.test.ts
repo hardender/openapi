@@ -218,6 +218,28 @@ describe("createClient", () => {
     assert.equal(calls[0]?.url.search, "?limit=3");
   });
 
+  it("rejects path parameters that form a dot segment before sending", async () => {
+    let requests = 0;
+    const client = createClient<operations>({
+      baseUrl: "https://api.example.com/v1",
+      fetch: async () => {
+        requests += 1;
+        return new Response("{}");
+      },
+    });
+    for (const petId of [".", ".."]) {
+      await assert.rejects(
+        client.request(getPet, { path: { petId } }),
+        /must not form a "\." or "\.\." segment/,
+      );
+    }
+    assert.equal(requests, 0);
+    for (const petId of ["...", "a..b", ".hidden", "../x", "%2e%2e"]) {
+      await client.request(getPet, { path: { petId } });
+    }
+    assert.equal(requests, 5);
+  });
+
   it("rejects a missing path parameter before sending", async () => {
     const { calls, fetch } = recorder(() => json({}));
     const client = createClient<operations>({

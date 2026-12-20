@@ -190,7 +190,16 @@ export function formatPath(template: string, values?: Values): string {
     }
     return encodeURIComponent(String(value));
   });
+  if (path !== template && path.split("/").some(isDotSegment)) {
+    throw new TypeError(
+      `Path parameters for ${template} must not form a "." or ".." segment`,
+    );
+  }
   return path.startsWith("/") ? path : `/${path}`;
+}
+
+function isDotSegment(segment: string): boolean {
+  return /^(?:\.|%2e){1,2}$/i.test(segment);
 }
 
 export function formatQuery(values?: Values): string {

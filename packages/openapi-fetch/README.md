@@ -105,7 +105,7 @@ Path values are URL-encoded. Query arrays repeat the parameter (`tag=a&tag=b`) a
 | `OpenApiTimeoutError`  | The timeout elapsed.                                                      |
 | `OpenApiNetworkError`  | `fetch` failed; the original error is the `cause`.                        |
 
-All of them extend `OpenApiFetchError` and carry the `method` and path template. An abort from your own `signal` is rethrown unchanged, and a missing path parameter throws a `TypeError` before anything is sent.
+All of them extend `OpenApiFetchError` and carry the `method` and path template. An abort from your own `signal` is rethrown unchanged, and a missing path parameter, or one that turns a path segment into `.` or `..`, throws a `TypeError` before anything is sent.
 
 ```ts
 import { OpenApiResponseError } from "@hardender/openapi-fetch";
