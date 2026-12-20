@@ -1,6 +1,6 @@
 {
   "name": "@hardender/openapi-import",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Generate TypeScript types from OpenAPI 3.0, 3.1 and 3.2 documents without depending on the TypeScript compiler.",
   "keywords": [
     "openapi",
